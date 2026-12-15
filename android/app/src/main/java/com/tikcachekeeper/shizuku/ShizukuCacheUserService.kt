@@ -15,7 +15,7 @@ import kotlin.system.exitProcess
 @Keep
 class ShizukuCacheUserService : IShizukuCacheService.Stub() {
 
-    override fun scanCacheEntries(rootPaths: MutableList<String>?, minSizeBytes: Long): MutableList<String> {
+    override fun scanCacheEntries(rootPaths: List<String>?, minSizeBytes: Long): List<String> {
         val results = mutableListOf<String>()
         if (rootPaths.isNullOrEmpty()) return results
 

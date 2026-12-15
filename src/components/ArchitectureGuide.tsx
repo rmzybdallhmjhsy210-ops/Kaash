@@ -46,21 +46,21 @@ export const ArchitectureGuide: React.FC = () => {
     <div className="space-y-6">
       <div className="bg-white border border-slate-200 rounded-xl p-6">
         <h2 className="text-lg font-bold text-slate-900 mb-2">
-          دليل البنية المعمارية وتجميع ملف APK قياسي
+          دليل البناء التلقائي عبر GitHub Actions وتجميع APK
         </h2>
         <p className="text-sm text-slate-600 leading-relaxed mb-4">
-          جميع ملفات المشروع متوفرة بصيغة Gradle Kotlin DSL القياسية. يمكنك تحميل المشروع كاملاً كملف ZIP من الزر العلوي وفتحه مباشرة في Android Studio.
+          يتضمن المشروع ملف <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded" dir="ltr">.github/workflows/build-apk.yml</code> وملفات Gradle القياسية. عند تحميل ملف ZIP وفك ضغطه ورفع محتويات مجلد <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded" dir="ltr">TikCacheKeeper/</code> إلى مستودع GitHub، يقوم GitHub Actions تلقائياً ببناء ملفي <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded" dir="ltr">app-debug.apk</code> و <code className="font-mono text-xs bg-slate-100 px-1.5 py-0.5 rounded" dir="ltr">app-release-unsigned.apk</code> ورفعهما في تبويب Actions.
         </p>
 
         <div className="bg-slate-950 text-slate-100 rounded-xl p-4 font-mono text-xs space-y-1.5" dir="ltr">
           <div className="flex items-center gap-2 text-teal-400 mb-1">
             <Terminal className="w-4 h-4" />
-            <span>Build APK via Gradle</span>
+            <span>GitHub Actions / Local Gradle Build Commands</span>
           </div>
-          <div>./gradlew assembleDebug</div>
-          <div>./gradlew assembleRelease</div>
+          <div>gradle assembleDebug --no-daemon --stacktrace</div>
+          <div>gradle assembleRelease --no-daemon --stacktrace</div>
           <div className="text-slate-400 pt-1">
-            Output: app/build/outputs/apk/debug/app-debug.apk
+            Artifacts: app/build/outputs/apk/debug/app-debug.apk
           </div>
         </div>
       </div>

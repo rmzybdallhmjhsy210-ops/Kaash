@@ -24,7 +24,7 @@ class AutoCleanupWorker(
             val prefs = AppPreferences(applicationContext)
             val settings = prefs.settingsFlow.first()
             if (settings.retentionDays <= 0) {
-                return Result.success()
+                return@runCatching Result.success()
             }
 
             val db = TikCacheDatabase.getInstance(applicationContext)

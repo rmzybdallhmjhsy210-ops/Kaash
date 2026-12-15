@@ -116,7 +116,7 @@ fun SettingsBottomSheet(
             val summary = settings.lastCleanup
             val freedMb = String.format(Locale.US, "%.1f", summary.freedBytes / (1024.0 * 1024.0))
             val lastRunText = if (summary.lastRunEpochMs > 0L) {
-                SimpleDateFormat("yyyy/MM/dd hh:mm a", Locale("ar")).format(Date(summary.lastRunEpochMs))
+                SimpleDateFormat("yyyy/MM/dd hh:mm a", Locale.forLanguageTag("ar")).format(Date(summary.lastRunEpochMs))
             } else {
                 "لم يتم التشغيل بعد"
             }

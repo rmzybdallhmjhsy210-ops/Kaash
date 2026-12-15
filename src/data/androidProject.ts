@@ -1,10 +1,22 @@
 import type { CachedVideo, ScanCandidate } from '../utils/cacheEngine';
 
-const rawModules = import.meta.glob('/android/**/*', {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-}) as Record<string, string>;
+const rawModules = {
+  ...import.meta.glob('/android/**/*', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+  ...import.meta.glob('/android/.github/**/*', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+  ...import.meta.glob('/android/.gitignore', {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  }),
+} as Record<string, string>;
 
 export interface AndroidSourceFile {
   path: string;
@@ -26,7 +38,9 @@ function classifyCategory(path: string): AndroidSourceFile['category'] {
     path.endsWith('.toml') ||
     path.endsWith('.properties') ||
     path.endsWith('.pro') ||
-    path.endsWith('.md')
+    path.endsWith('.md') ||
+    path.endsWith('.yml') ||
+    path.endsWith('.gitignore')
   ) {
     return 'Gradle والإعدادات';
   }

@@ -241,6 +241,6 @@ private fun formatSize(bytes: Long): String {
 }
 
 private fun formatTime(epochMs: Long): String {
-    val fmt = SimpleDateFormat("hh:mm a", Locale("ar"))
+    val fmt = SimpleDateFormat("hh:mm a", Locale.forLanguageTag("ar"))
     return fmt.format(Date(epochMs))
 }
