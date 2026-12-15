@@ -1,0 +1,6 @@
+{
+  "name": "TikCacheKeeper",
+  "description": "مشروع تطبيق أندرويد مفتوح المصدر بلغة Kotlin و Jetpack Compose لحفظ وإدارة فيديوهات كاش تيك توك محلياً بالكامل مع Shizuku و AccessibilityService و WorkManager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

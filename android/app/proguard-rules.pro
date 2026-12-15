@@ -1,0 +1,3 @@
+-keep class com.tikcachekeeper.shizuku.ShizukuCacheUserService { *; }
+-keep class com.tikcachekeeper.shizuku.IShizukuCacheService** { *; }
+-keep class rikka.shizuku.** { *; }

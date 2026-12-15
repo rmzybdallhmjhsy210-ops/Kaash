@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="vault_videos" path="tiktok_cache_vault/" />
+    <external-files-path name="vault_thumbs" path="tiktok_cache_thumbs/" />
+    <files-path name="internal_vault" path="tiktok_cache_vault/" />
+</paths>

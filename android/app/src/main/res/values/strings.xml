@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">TikCacheKeeper</string>
+    <string name="accessibility_service_label">متتبع مشاهدة تيك توك - TikCacheKeeper</string>
+    <string name="accessibility_service_description">يراقب التطبيق النشط لمعرفة ما إذا تم عرض فيديوهات تيك توك لمدة ثانيتين أو أكثر أثناء التصفح، لتصنيف الكاش المحفوظ تلقائياً بين "لم تشاهدها" و"شاهدتها اليوم" دون أي اتصال بالإنترنت.</string>
+</resources>
