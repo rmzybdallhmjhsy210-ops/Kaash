@@ -8,9 +8,9 @@ interface IShizukuCacheService {
 
     /**
      * Lists candidate media files and segment folders inside TikTok cache directories.
-     * Also returns directory probe diagnostics prefixed with "DIAG|...".
-     * Media entries are formatted as:
-     * "FILE|PATH|SIZE_BYTES|LAST_MODIFIED_MS" or "SEG_DIR|PATH|SIZE_BYTES|LAST_MODIFIED_MS"
+     * Automatically discovers TikTok package folders under Android/data as well.
+     * Diagnostic entries use prefix "DIAG|..."
+     * Media entries use "FILE|PATH|SIZE_BYTES|LAST_MODIFIED_MS" or "SEG_DIR|PATH|SIZE_BYTES|LAST_MODIFIED_MS".
      */
     List<String> scanCacheEntries(in List<String> rootPaths, long minSizeBytes);
 

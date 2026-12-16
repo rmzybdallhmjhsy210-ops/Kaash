@@ -1,5 +1,6 @@
 package com.tikcachekeeper.ui.components
 
+import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -64,24 +65,27 @@ fun UnifiedAccessAndScanCard(
 ) {
     val hasPrivilegedAccess = shizukuStatus == ShizukuStatus.READY || hasSafFolder
     val isReady = hasPrivilegedAccess || hasMediaPermission
+    val showSafOnMainCard = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+        shizukuStatus != ShizukuStatus.READY &&
+        shizukuStatus != ShizukuStatus.PERMISSION_REQUIRED
 
     val statusTitle = when {
-        shizukuStatus == ShizukuStatus.READY -> "متصل عبر Shizuku وجاهز للفحص"
+        shizukuStatus == ShizukuStatus.READY -> "Shizuku متصل ومصرّح له"
+        shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED -> "Shizuku يعمل! اضغط لمنح الإذن"
         hasSafFolder -> "مجلد الكاش مربوط بنجاح"
-        shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED -> "اضغط منح صلاحية Shizuku لإكمال الربط"
-        hasMediaPermission -> "جاهز للمسح السريع (أو اربط مجلد الكاش)"
-        else -> "تجهيز الوصول لفيديوهات تيك توك"
+        hasMediaPermission -> "جاهز للمسح السريع"
+        else -> "تجهيز الوصول لكاش تيك توك"
     }
 
     val statusHint = when {
         shizukuStatus == ShizukuStatus.READY ->
-            "يفحص تلقائياً مجلد cachev2 ومسارات كاش تيك توك (بما فيها ملفات .mdl) والوسائط المحلية."
-        hasSafFolder ->
-            "تم اختيار مجلد الكاش يدوياً دون الحاجة للتصحيح اللاسلكي."
+            "لا حاجة لمدير الملفات! يقرأ مباشرة مجلدات cache و cachev2 وإصلاح مقاطع .mdl تلقائياً."
         shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED ->
-            "تطبيق Shizuku يعمل الآن! امنحه الموافقة ليتمكن التطبيق من قراءة Android/data."
+            "لا تفتح مدير الملفات! فقط اضغط الزر بالأسفل ثم وافق في نافذة Shizuku ليتم سحب الفيديوهات فوراً."
+        hasSafFolder ->
+            "تم اختيار مجلد الكاش بنجاح."
         else ->
-            "على أندرويد 11+ يمنع النظام قراءة مجلدات تيك توك تلقائياً دون Shizuku أو اختيار المجلد، بينما يمكنك المسح الفوري للملفات المتاحة."
+            "على أندرويد 14/15 شغّل Shizuku عبر التصحيح اللاسلكي ثم اضغط فحص، بدون الحاجة لمدير الملفات."
     }
 
     Card(
@@ -136,23 +140,40 @@ fun UnifiedAccessAndScanCard(
 
             Spacer(Modifier.height(10.dp))
 
-            Button(
-                onClick = onScanNow,
-                enabled = !isScanning,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                if (isScanning) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
+            if (shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED) {
+                Button(
+                    onClick = onRequestShizukuPermission,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("جاري فحص الكاش وإصلاح المقاطع...")
-                } else {
-                    Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("فحص كاش تيك توك الآن")
+                    Text("منح صلاحية Shizuku والبدء فوراً")
+                }
+            } else {
+                Button(
+                    onClick = onScanNow,
+                    enabled = !isScanning,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isScanning) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("جاري فحص الكاش وإصلاح المقاطع...")
+                    } else {
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (shizukuStatus == ShizukuStatus.READY) {
+                                "فحص كاش تيك توك عبر Shizuku"
+                            } else {
+                                "فحص كاش تيك توك الآن"
+                            }
+                        )
+                    }
                 }
             }
 
@@ -170,45 +191,48 @@ fun UnifiedAccessAndScanCard(
                     }
                 }
 
-                OutlinedButton(onClick = onPickCacheFolder) {
-                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (hasSafFolder) "تغيير مجلد الكاش" else "اختيار مجلد الكاش")
+                if (showSafOnMainCard) {
+                    OutlinedButton(onClick = onPickCacheFolder) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (hasSafFolder) "تغيير مجلد الكاش" else "اختيار مجلد الكاش")
+                    }
                 }
 
-                when (shizukuStatus) {
-                    ShizukuStatus.PERMISSION_REQUIRED -> {
-                        Button(onClick = onRequestShizukuPermission) {
-                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("منح صلاحية Shizuku")
-                        }
+                if (shizukuStatus == ShizukuStatus.NOT_RUNNING || shizukuStatus == ShizukuStatus.NOT_INSTALLED) {
+                    OutlinedButton(onClick = onOpenShizuku) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (shizukuStatus == ShizukuStatus.NOT_RUNNING) "تشغيل Shizuku" else "فتح Shizuku")
                     }
-                    ShizukuStatus.NOT_RUNNING -> {
-                        OutlinedButton(onClick = onOpenShizuku) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("تشغيل Shizuku")
-                        }
-                    }
-                    ShizukuStatus.NOT_INSTALLED, ShizukuStatus.READY -> Unit
                 }
             }
 
             lastReport?.let { report ->
-                if (report.diagnosticSummary.isNotBlank()) {
+                if (report.diagnosticSummary.isNotBlank() || report.discoveredFolders.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = report.diagnosticSummary,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                        )
+                        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)) {
+                            if (report.diagnosticSummary.isNotBlank()) {
+                                Text(
+                                    text = report.diagnosticSummary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (report.discoveredFolders.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "المجلدات المقروءة: " + report.discoveredFolders.take(3).joinToString(" | "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -288,13 +312,13 @@ fun SetupGuideSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Text(
-                text = "كيف تظهر فيديوهات تيك توك بسرعة؟",
+                text = "لماذا لم يفتح مدير الملفات مجلد الكاش؟",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "تفرض أنظمة أندرويد 11 إلى 15 حماية على مجلد Android/data الخاص بتطبيق تيك توك بحيث لا يستطيع أي تطبيق عادي قراءته دون إذن من النظام.",
+                text = "في أندرويد 14 و15 يمنع مدير الملفات العادي إظهار مجلد Android/data، ولذلك عند استخدام Shizuku لا تحتاج لفتح مدير الملفات نهائياً!",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -304,35 +328,13 @@ fun SetupGuideSheet(
             Spacer(Modifier.height(14.dp))
 
             Text(
-                text = "الطريقة 1 (الأبسط — اختيار المجلد مباشرة)",
+                text = "الخطوات الصحيحة مع Shizuku (لا تفتح مدير الملفات)",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "1. اضغط «اختيار مجلد الكاش» بالأسفل.\n2. انتقل إلى Android ثم data ثم com.zhiliaoapp.musically ثم cache واضغط «استخدام هذا المجلد».\n(ملاحظة: بعض هواتف أندرويد 14/15 تمنع هذا الخيار، عندها استخدم الطريقة 2).",
-                style = MaterialTheme.typography.bodySmall
-            )
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = {
-                onDismiss()
-                onPickCacheFolder()
-            }) {
-                Text("اختيار مجلد الكاش الآن")
-            }
-
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(14.dp))
-
-            Text(
-                text = "الطريقة 2 (عبر Shizuku — تعمل على أندرويد 13 و14 و15)",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "1. افتح تطبيق تيك توك وشاهد 2-3 فيديوهات حتى تُخزّن في الكاش.\n2. في خيارات المطور فعّل «تصحيح الأخطاء اللاسلكي».\n   • لهواتف Xiaomi / Redmi / POCO: فعّل أيضاً خيار «تصحيح أخطاء USB (إعدادات الأمان)» وإلا سيرفض النظام قراءة الكاش.\n3. افتح تطبيق Shizuku واضغط Start حتى يظهر (Running).\n4. عد إلى TikCacheKeeper واضغط «منح صلاحية Shizuku» ثم «فحص كاش تيك توك الآن».",
+                text = "1. تأكد داخل تطبيق Shizuku أنه يعمل (Running).\n2. افتح تيك توك وشاهد 2-3 فيديوهات حتى تُخزّن في الكاش.\n3. افتح TikCacheKeeper واضغط «منح صلاحية Shizuku» ثم وافق.\n4. اضغط «فحص كاش تيك توك عبر Shizuku» — سيسحب المقاطع من cachev2 مباشرة دون أي مدير ملفات.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(8.dp))
@@ -343,8 +345,13 @@ fun SetupGuideSheet(
                 }) {
                     Text("فتح Shizuku")
                 }
-                OutlinedButton(onClick = onDismiss) {
-                    Text("حسناً، فهمت")
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    OutlinedButton(onClick = {
+                        onDismiss()
+                        onPickCacheFolder()
+                    }) {
+                        Text("اختيار مجلد الكاش")
+                    }
                 }
             }
             Spacer(Modifier.height(24.dp))

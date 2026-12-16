@@ -89,6 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val events = _events.asSharedFlow()
 
     private var didInitialAutoScan = false
+    private var didAutoRequestShizuku = false
     private var previousShizukuReady = false
 
     init {
@@ -103,9 +104,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Automatically rescan when Shizuku transitions to READY
+        // Automatically prompt Shizuku permission if running, and auto-scan when READY
         viewModelScope.launch {
             shizukuStatus.collect { status ->
+                if (status == ShizukuStatus.PERMISSION_REQUIRED && !didAutoRequestShizuku) {
+                    didAutoRequestShizuku = true
+                    shizukuManager.requestPermission()
+                }
                 val isReady = status == ShizukuStatus.READY
                 if (isReady && !previousShizukuReady) {
                     previousShizukuReady = true

@@ -30,17 +30,36 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
             "db-wal", "db-shm", "nomedia", "jpg", "jpeg", "png", "webp", "gif",
             "svg", "ttf", "otf", "js", "css", "html", "so", "dex", "apk"
         )
+
+        private val TIKTOK_KEYWORDS = listOf("musically", "trill", "tiktok", "aweme")
     }
 
     override fun getProcessUid(): Int = Process.myUid()
 
     override fun scanCacheEntries(rootPaths: List<String>?, minSizeBytes: Long): List<String> {
         val results = mutableListOf<String>()
-        if (rootPaths.isNullOrEmpty()) return results
+        val combinedRoots = LinkedHashSet<String>()
+        if (!rootPaths.isNullOrEmpty()) {
+            combinedRoots.addAll(rootPaths)
+        }
+
+        // Dynamically discover any TikTok-related package folder in Android/data
+        for (androidDataBase in listOf("/storage/emulated/0/Android/data", "/sdcard/Android/data")) {
+            val baseDir = File(androidDataBase)
+            val pkgDirs = baseDir.listFiles() ?: continue
+            for (pkgDir in pkgDirs) {
+                if (!pkgDir.isDirectory) continue
+                val nameLower = pkgDir.name.lowercase()
+                if (TIKTOK_KEYWORDS.any { kw -> nameLower.contains(kw) }) {
+                    combinedRoots.add("${pkgDir.absolutePath}/cache")
+                    combinedRoots.add("${pkgDir.absolutePath}/files")
+                }
+            }
+        }
 
         val visitedCanonical = HashSet<String>()
 
-        for (root in rootPaths) {
+        for (root in combinedRoots) {
             val dir = File(root)
             if (!dir.exists()) continue
 
@@ -83,6 +102,7 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
             return
         }
 
+        var localCandidateCount = 0
         for (child in children) {
             if (child.isDirectory) {
                 val childCanonical = runCatching { child.canonicalPath }.getOrDefault(child.absolutePath)
@@ -95,9 +115,13 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
 
                 val len = child.length()
                 if (len >= minSizeBytes) {
+                    localCandidateCount++
                     out.add("FILE|${child.absolutePath}|$len|${child.lastModified()}")
                 }
             }
+        }
+        if (localCandidateCount > 0) {
+            out.add("DIAG|FOLDER|${dir.absolutePath}|$localCandidateCount")
         }
     }
 

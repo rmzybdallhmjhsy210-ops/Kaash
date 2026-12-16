@@ -30,6 +30,7 @@ data class ScanReport(
     val accessibleDirs: Int = 0,
     val blockedDirs: Int = 0,
     val sourcesUsed: List<String> = emptyList(),
+    val discoveredFolders: List<String> = emptyList(),
     val diagnosticSummary: String = "",
     val errorMessage: String? = null
 )
@@ -119,6 +120,7 @@ class ShizukuCacheScanner(
 
     suspend fun scanAndImport(safTreeUriString: String? = null): ScanReport = withContext(Dispatchers.IO) {
         val sourcesUsed = mutableListOf<String>()
+        val discoveredFolders = mutableListOf<String>()
         var accessibleDirs = 0
         var blockedDirs = 0
         var totalCandidates = 0
@@ -141,8 +143,17 @@ class ShizukuCacheScanner(
                 val parts = raw.split("|")
                 if (parts.isEmpty()) continue
                 if (parts[0] == "DIAG") {
-                    if (parts.getOrNull(1) == "OK") accessibleDirs++
-                    else if (parts.getOrNull(1) == "BLOCKED") blockedDirs++
+                    when (parts.getOrNull(1)) {
+                        "OK" -> accessibleDirs++
+                        "BLOCKED" -> blockedDirs++
+                        "FOLDER" -> {
+                            val folderPath = parts.getOrNull(2)
+                            val count = parts.getOrNull(3) ?: "0"
+                            if (!folderPath.isNullOrBlank()) {
+                                discoveredFolders.add("$folderPath ($count)")
+                            }
+                        }
+                    }
                     continue
                 }
                 if (parts.size < 4) continue
@@ -235,6 +246,7 @@ class ShizukuCacheScanner(
             accessibleDirs = accessibleDirs,
             blockedDirs = blockedDirs,
             sourcesUsed = sourcesUsed,
+            discoveredFolders = discoveredFolders.distinct(),
             diagnosticSummary = diagText,
             errorMessage = errMsg
         )
