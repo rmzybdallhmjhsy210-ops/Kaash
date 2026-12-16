@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 sealed interface UiEvent {
     data class ShowMessage(val text: String) : UiEvent
@@ -198,7 +199,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             val (deletedCount, freedBytes) = repository.runAutoCleanup(days)
             preferences.recordCleanupSummary(deletedCount, freedBytes, System.currentTimeMillis())
-            val freedMb = String.format("%.1f", freedBytes / (1024.0 * 1024.0))
+            val freedMb = String.format(Locale.US, "%.1f", freedBytes / (1024.0 * 1024.0))
             _events.emit(UiEvent.ShowMessage("تم حذف $deletedCount ملف وتوفير $freedMb ميجابايت"))
         }
     }
