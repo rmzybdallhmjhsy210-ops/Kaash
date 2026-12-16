@@ -1,5 +1,9 @@
 package com.tikcachekeeper.ui
 
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,7 +48,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.tikcachekeeper.ui.components.AccessibilityTrackerCard
 import com.tikcachekeeper.ui.components.SettingsBottomSheet
-import com.tikcachekeeper.ui.components.ShizukuStatusCard
+import com.tikcachekeeper.ui.components.SetupGuideSheet
+import com.tikcachekeeper.ui.components.UnifiedAccessAndScanCard
 import com.tikcachekeeper.ui.components.VideoCard
 import com.tikcachekeeper.ui.components.VideoPlayerDialog
 import com.tikcachekeeper.ui.viewmodel.MainViewModel
@@ -61,12 +66,37 @@ fun MainScreen(viewModel: MainViewModel) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
     val accessibilityEnabled by viewModel.accessibilityEnabled.collectAsStateWithLifecycle()
+    val hasMediaPermission by viewModel.hasMediaPermission.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val lastScanReport by viewModel.lastScanReport.collectAsStateWithLifecycle()
     val activeVideo by viewModel.activeVideo.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showGuide by rememberSaveable { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val mediaPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onMediaPermissionResult(granted)
+    }
+
+    val safFolderLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        viewModel.onSafFolderSelected(treeUri)
+    }
+
+    fun launchCacheFolderPicker() {
+        val initialUri = runCatching {
+            DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents",
+                "primary:Android/data/com.zhiliaoapp.musically/cache"
+            )
+        }.getOrNull()
+        safFolderLauncher.launch(initialUri)
+    }
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -120,12 +150,20 @@ fun MainScreen(viewModel: MainViewModel) {
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                ShizukuStatusCard(
-                    status = shizukuStatus,
+                UnifiedAccessAndScanCard(
+                    shizukuStatus = shizukuStatus,
+                    hasMediaPermission = hasMediaPermission,
+                    hasSafFolder = !settings.safTreeUri.isNullOrBlank(),
                     isScanning = isScanning,
-                    onRequestPermission = viewModel::requestShizukuPermission,
+                    lastReport = lastScanReport,
+                    onScanNow = { viewModel.scanCacheNow(silentIfEmpty = false) },
+                    onRequestMediaPermission = {
+                        mediaPermissionLauncher.launch(viewModel.requiredMediaPermission())
+                    },
+                    onPickCacheFolder = ::launchCacheFolderPicker,
+                    onRequestShizukuPermission = viewModel::requestShizukuPermission,
                     onOpenShizuku = viewModel::openShizukuApp,
-                    onScanNow = viewModel::scanCacheNow
+                    onOpenGuide = { showGuide = true }
                 )
 
                 AccessibilityTrackerCard(
@@ -175,7 +213,7 @@ fun MainScreen(viewModel: MainViewModel) {
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "اضغط «فحص الكاش الآن» بعد تصفح تيك توك لاستخراج المقاطع المحفوظة مؤقتاً.",
+                            text = "تصفح تيك توك قليلاً ثم اضغط «فحص كاش تيك توك الآن». إذا لم يظهر شيء، اضغط «دليل مبسط» بالأعلى.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -209,6 +247,14 @@ fun MainScreen(viewModel: MainViewModel) {
             video = playing,
             onDismiss = viewModel::closePlayer,
             onSavePermanent = { viewModel.savePermanently(playing) }
+        )
+    }
+
+    if (showGuide) {
+        SetupGuideSheet(
+            onPickCacheFolder = ::launchCacheFolderPicker,
+            onOpenShizuku = viewModel::openShizukuApp,
+            onDismiss = { showGuide = false }
         )
     }
 

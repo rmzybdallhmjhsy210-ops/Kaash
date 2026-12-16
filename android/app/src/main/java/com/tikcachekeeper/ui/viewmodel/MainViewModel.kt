@@ -1,6 +1,12 @@
 package com.tikcachekeeper.ui.viewmodel
 
+import android.Manifest
 import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.tikcachekeeper.accessibility.AccessibilityHelper
@@ -20,6 +26,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -66,6 +73,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _accessibilityEnabled = MutableStateFlow(false)
     val accessibilityEnabled: StateFlow<Boolean> = _accessibilityEnabled.asStateFlow()
 
+    private val _hasMediaPermission = MutableStateFlow(false)
+    val hasMediaPermission: StateFlow<Boolean> = _hasMediaPermission.asStateFlow()
+
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
@@ -78,14 +88,88 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _events = MutableSharedFlow<UiEvent>()
     val events = _events.asSharedFlow()
 
+    private var didInitialAutoScan = false
+    private var previousShizukuReady = false
+
     init {
         shizukuManager.registerListeners()
         refreshSystemStatuses()
+
+        viewModelScope.launch {
+            val currentSettings = runCatching { preferences.settingsFlow.first() }.getOrNull()
+            if (currentSettings?.autoScanOnOpen == true && !didInitialAutoScan) {
+                didInitialAutoScan = true
+                scanCacheNow(silentIfEmpty = true)
+            }
+        }
+
+        // Automatically rescan when Shizuku transitions to READY
+        viewModelScope.launch {
+            shizukuStatus.collect { status ->
+                val isReady = status == ShizukuStatus.READY
+                if (isReady && !previousShizukuReady) {
+                    previousShizukuReady = true
+                    scanCacheNow(silentIfEmpty = false)
+                } else if (!isReady) {
+                    previousShizukuReady = false
+                }
+            }
+        }
+    }
+
+    fun requiredMediaPermission(): String {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_VIDEO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
     }
 
     fun refreshSystemStatuses() {
+        val app = getApplication<Application>()
         shizukuManager.refreshStatus()
-        _accessibilityEnabled.value = AccessibilityHelper.isWatchTrackerEnabled(getApplication())
+        _accessibilityEnabled.value = AccessibilityHelper.isWatchTrackerEnabled(app)
+        _hasMediaPermission.value = ContextCompat.checkSelfPermission(
+            app,
+            requiredMediaPermission()
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun onMediaPermissionResult(granted: Boolean) {
+        _hasMediaPermission.value = granted
+        if (granted) {
+            scanCacheNow(silentIfEmpty = false)
+        } else {
+            viewModelScope.launch {
+                _events.emit(UiEvent.ShowMessage("لم يتم منح إذن قراءة ملفات الفيديو"))
+            }
+        }
+    }
+
+    fun onSafFolderSelected(uri: Uri?) {
+        if (uri == null) return
+        val app = getApplication<Application>()
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, flags)
+        }.onFailure {
+            runCatching {
+                app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+
+        viewModelScope.launch {
+            preferences.setSafTreeUri(uri.toString())
+            _events.emit(UiEvent.ShowMessage("تم ربط مجلد الكاش بنجاح، جاري الفحص..."))
+            scanCacheNow(silentIfEmpty = false)
+        }
+    }
+
+    fun clearSafFolder() {
+        viewModelScope.launch {
+            preferences.setSafTreeUri(null)
+            _events.emit(UiEvent.ShowMessage("تم إزالة المجلد المربوط"))
+        }
     }
 
     fun requestShizukuPermission() {
@@ -96,7 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val launched = shizukuManager.launchShizukuApp()
         if (!launched) {
             viewModelScope.launch {
-                _events.emit(UiEvent.ShowMessage("تطبيق Shizuku غير مثبت على الجهاز"))
+                _events.emit(UiEvent.ShowMessage("تطبيق Shizuku غير مثبت. يمكنك استخدام «اختيار مجلد الكاش» أو تثبيت Shizuku."))
             }
         }
     }
@@ -105,18 +189,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AccessibilityHelper.openAccessibilitySettings(getApplication())
     }
 
-    fun scanCacheNow() {
+    fun scanCacheNow(silentIfEmpty: Boolean = false) {
         if (_isScanning.value) return
         viewModelScope.launch {
             _isScanning.value = true
-            val report = scanner.scanAndImport()
+            val currentSaf = runCatching { preferences.settingsFlow.first().safTreeUri }.getOrNull()
+            val report = scanner.scanAndImport(safTreeUriString = currentSaf)
             _lastScanReport.value = report
             _isScanning.value = false
 
-            val msg = if (report.errorMessage != null) {
-                report.errorMessage
-            } else {
-                "تم استيراد ${report.newlyImported} فيديو جديد (تجاهل ${report.skippedDuplicates} مكرر و${report.skippedUnplayable} غير صالح)"
+            if (silentIfEmpty && report.newlyImported == 0) {
+                return@launch
+            }
+
+            val msg = when {
+                report.errorMessage != null -> report.errorMessage
+                report.newlyImported > 0 ->
+                    "تم استيراد ${report.newlyImported} فيديو جديد من الكاش!"
+                report.totalCandidates == 0 ->
+                    "لم يتم العثور على ملفات فيديو بعد (تصفح تيك توك قليلاً أو تأكد من منح صلاحية مجلد الكاش/Shizuku)."
+                else ->
+                    "لا توجد فيديوهات جديدة (فُحص ${report.totalCandidates} ملفاً: ${report.skippedDuplicates} مكرر و${report.skippedUnplayable} غير صالح)."
             }
             _events.emit(UiEvent.ShowMessage(msg))
         }

@@ -1,7 +1,9 @@
 package com.tikcachekeeper.shizuku
 
 import android.annotation.SuppressLint
+import android.os.Process
 import androidx.annotation.Keep
+import com.tikcachekeeper.scanner.VideoHeaderInspector
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -9,20 +11,50 @@ import java.security.MessageDigest
 import kotlin.system.exitProcess
 
 /**
- * Runs inside Shizuku's privileged process (ADB Shell / Root UID)
- * allowing read access to /sdcard/Android/data/com.zhiliaoapp.musically/cache on Android 11+.
+ * Runs inside Shizuku's privileged process (ADB Shell UID 2000 or Root UID 0)
+ * allowing read access to /storage/emulated/0/Android/data/com.zhiliaoapp.musically/cache on Android 11+.
  */
 @Keep
 class ShizukuCacheUserService : IShizukuCacheService.Stub() {
+
+    companion object {
+        private val SKIP_DIR_NAMES = setOf(
+            "fresco", "frescocache", "fresco_cache", "image", "images", "img_cache",
+            "avatar", "sticker", "stickers", "effect", "effects", "lottie",
+            "webview", "cronet", "log", "logs", "crash", "gecko", "pangle_res",
+            "anr", "tombstones", "shared_prefs", "code_cache"
+        )
+
+        private val SKIP_EXTENSIONS = setOf(
+            "mdlnodeconf", "nodeconf", "json", "xml", "txt", "log", "db",
+            "db-wal", "db-shm", "nomedia", "jpg", "jpeg", "png", "webp", "gif",
+            "svg", "ttf", "otf", "js", "css", "html", "so", "dex", "apk"
+        )
+    }
+
+    override fun getProcessUid(): Int = Process.myUid()
 
     override fun scanCacheEntries(rootPaths: List<String>?, minSizeBytes: Long): List<String> {
         val results = mutableListOf<String>()
         if (rootPaths.isNullOrEmpty()) return results
 
+        val visitedCanonical = HashSet<String>()
+
         for (root in rootPaths) {
             val dir = File(root)
-            if (!dir.exists() || !dir.isDirectory) continue
-            walkCacheDirectory(dir, minSizeBytes, results, depth = 0)
+            if (!dir.exists()) continue
+
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!visitedCanonical.add(canonical)) continue
+
+            val topChildren = dir.listFiles()
+            if (topChildren == null) {
+                results.add("DIAG|BLOCKED|$root")
+                continue
+            }
+
+            results.add("DIAG|OK|$root|${topChildren.size}")
+            walkCacheDirectory(dir, minSizeBytes, results, visitedCanonical, depth = 0)
         }
         return results
     }
@@ -31,9 +63,13 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
         dir: File,
         minSizeBytes: Long,
         out: MutableList<String>,
+        visitedCanonical: MutableSet<String>,
         depth: Int
     ) {
-        if (depth > 4) return
+        if (depth > 8) return
+        val dirNameLower = dir.name.lowercase()
+        if (depth > 0 && dirNameLower in SKIP_DIR_NAMES) return
+
         val children = dir.listFiles() ?: return
 
         // Detect ExoPlayer / TTVideoEngine split-segment folders (e.g. numbered .exo or .v0/.v1 parts)
@@ -49,8 +85,14 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
 
         for (child in children) {
             if (child.isDirectory) {
-                walkCacheDirectory(child, minSizeBytes, out, depth + 1)
+                val childCanonical = runCatching { child.canonicalPath }.getOrDefault(child.absolutePath)
+                if (visitedCanonical.add(childCanonical)) {
+                    walkCacheDirectory(child, minSizeBytes, out, visitedCanonical, depth + 1)
+                }
             } else if (child.isFile) {
+                val ext = child.extension.lowercase()
+                if (ext in SKIP_EXTENSIONS) continue
+
                 val len = child.length()
                 if (len >= minSizeBytes) {
                     out.add("FILE|${child.absolutePath}|$len|${child.lastModified()}")
@@ -63,7 +105,7 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
         val lower = name.lowercase()
         return lower.endsWith(".exo") ||
             lower.endsWith(".ts") ||
-            Regex("""^.*\.(v|seg|part|chunk)?\d+$""").matches(lower)
+            Regex("""^.*\.(v|seg|part|chunk)\d+$""").matches(lower)
     }
 
     override fun readFileHeader(path: String?, length: Int): ByteArray {
@@ -72,9 +114,7 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
         if (!file.exists() || !file.isFile) return ByteArray(0)
         return runCatching {
             FileInputStream(file).use { input ->
-                val buf = ByteArray(length.coerceAtMost(4096))
-                val read = input.read(buf)
-                if (read <= 0) ByteArray(0) else buf.copyOf(read)
+                readUpTo(input, length.coerceAtMost(8192))
             }
         }.getOrDefault(ByteArray(0))
     }
@@ -96,7 +136,31 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
 
             FileOutputStream(dst).use { out ->
                 if (!isSegmentDir) {
+                    val nodeConfBytes = readCompanionNodeConf(src)
                     FileInputStream(src).use { input ->
+                        val headBuf = readUpTo(input, 8192)
+                        val plan = VideoHeaderInspector.createPatchPlan(headBuf, nodeConfBytes)
+
+                        if (plan.overridePrefix != null && plan.overrideReplaceLength in 1..headBuf.size) {
+                            val prefix = plan.overridePrefix
+                            digest.update(prefix)
+                            out.write(prefix)
+
+                            val restStart = plan.overrideReplaceLength
+                            if (restStart < headBuf.size) {
+                                val remLen = headBuf.size - restStart
+                                digest.update(headBuf, restStart, remLen)
+                                out.write(headBuf, restStart, remLen)
+                            }
+                        } else if (plan.skipInputBytes > 0 && plan.skipInputBytes < headBuf.size) {
+                            val remLen = headBuf.size - plan.skipInputBytes
+                            digest.update(headBuf, plan.skipInputBytes, remLen)
+                            out.write(headBuf, plan.skipInputBytes, remLen)
+                        } else if (headBuf.isNotEmpty()) {
+                            digest.update(headBuf)
+                            out.write(headBuf)
+                        }
+
                         while (true) {
                             val read = input.read(buffer)
                             if (read <= 0) break
@@ -123,6 +187,35 @@ class ShizukuCacheUserService : IShizukuCacheService.Stub() {
             dst.setReadable(true, false)
             digest.digest().joinToString("") { "%02x".format(it) }
         }.getOrNull()
+    }
+
+    private fun readCompanionNodeConf(mdlFile: File): ByteArray? {
+        val parent = mdlFile.parentFile ?: return null
+        val name = mdlFile.name
+        val base = name.removeSuffix(".mdl").removeSuffix(".MDL")
+        val candidates = listOf(
+            File(parent, "$base.mdlnodeconf"),
+            File(parent, "$base.mdl.nodeconf"),
+            File(parent, "$name.nodeconf"),
+            File(parent, "$name.mdlnodeconf")
+        )
+        for (cand in candidates) {
+            if (cand.exists() && cand.isFile && cand.length() in 16..8192) {
+                return runCatching { cand.readBytes() }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun readUpTo(input: FileInputStream, maxBytes: Int): ByteArray {
+        val out = ByteArray(maxBytes)
+        var total = 0
+        while (total < maxBytes) {
+            val n = input.read(out, total, maxBytes - total)
+            if (n <= 0) break
+            total += n
+        }
+        return if (total == maxBytes) out else out.copyOf(total)
     }
 
     private fun extractNumericOrder(fileName: String): Int {

@@ -1,3 +1,4 @@
 -keep class com.tikcachekeeper.shizuku.ShizukuCacheUserService { *; }
 -keep class com.tikcachekeeper.shizuku.IShizukuCacheService** { *; }
+-keep class com.tikcachekeeper.scanner.VideoHeaderInspector { *; }
 -keep class rikka.shizuku.** { *; }

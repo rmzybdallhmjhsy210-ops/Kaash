@@ -2,21 +2,26 @@ package com.tikcachekeeper.shizuku;
 
 interface IShizukuCacheService {
     /**
+     * Returns UID of the Shizuku service process (0 = Root, 2000 = ADB Shell).
+     */
+    int getProcessUid();
+
+    /**
      * Lists candidate media files and segment folders inside TikTok cache directories.
-     * Each returned string is formatted as:
-     * "TYPE|PATH|SIZE_BYTES|LAST_MODIFIED_MS"
-     * where TYPE is "FILE" or "SEG_DIR".
+     * Also returns directory probe diagnostics prefixed with "DIAG|...".
+     * Media entries are formatted as:
+     * "FILE|PATH|SIZE_BYTES|LAST_MODIFIED_MS" or "SEG_DIR|PATH|SIZE_BYTES|LAST_MODIFIED_MS"
      */
     List<String> scanCacheEntries(in List<String> rootPaths, long minSizeBytes);
 
     /**
-     * Reads first [length] bytes of a file for header inspection (MP4/fMP4/WebM/TS).
+     * Reads first [length] bytes of a file for header inspection (MP4/fMP4/WebM/TS/MDL).
      */
     byte[] readFileHeader(String path, int length);
 
     /**
-     * Copies a privileged cache file (or assembles sequential segments from a directory)
-     * into a readable destination path inside the app's external files vault.
+     * Copies a privileged cache file (applying TikTok .mdl header repair when needed)
+     * or assembles sequential segments from a directory into the app vault.
      * Returns the SHA-256 hex digest on success, or null on failure.
      */
     String copyEntryToVault(String sourcePath, boolean isSegmentDir, String destinationPath);

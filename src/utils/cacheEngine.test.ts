@@ -35,13 +35,18 @@ function makeVideo(overrides: Partial<CachedVideo> = {}): CachedVideo {
   };
 }
 
-test('inspectVideoHeader detects MP4 ftyp, WebM, and rejects invalid headers', () => {
+test('inspectVideoHeader detects MP4 ftyp, WebM, zeroed .mdl, and rejects invalid headers', () => {
   const mp4 = [0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32];
   const webm = [0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0xf7, 0x81];
+  const zeroedMdl = [
+    ...new Array(32).fill(0),
+    0x00, 0x00, 0x04, 0x00, 0x6d, 0x6f, 0x6f, 0x76,
+  ];
   const junk = [0x7b, 0x22, 0x65, 0x72, 0x72, 0x6f, 0x72, 0x22, 0x3a, 0x31, 0x7d, 0x0a];
 
   assert.equal(inspectVideoHeader(mp4), 'MP4_OR_FMP4');
   assert.equal(inspectVideoHeader(webm), 'WEBM_MATROSKA');
+  assert.equal(inspectVideoHeader(zeroedMdl), 'PATCHABLE_MDL');
   assert.equal(inspectVideoHeader(junk), 'UNKNOWN');
 });
 

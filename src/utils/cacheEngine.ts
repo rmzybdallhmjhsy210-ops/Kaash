@@ -52,7 +52,12 @@ export interface CleanupResult {
   freedBytes: number;
 }
 
-export type DetectedContainer = 'MP4_OR_FMP4' | 'WEBM_MATROSKA' | 'MPEG_TS' | 'UNKNOWN';
+export type DetectedContainer =
+  | 'MP4_OR_FMP4'
+  | 'WEBM_MATROSKA'
+  | 'MPEG_TS'
+  | 'PATCHABLE_MDL'
+  | 'UNKNOWN';
 
 export function inspectVideoHeader(bytes: number[]): DetectedContainer {
   if (bytes.length < 12) return 'UNKNOWN';
@@ -71,7 +76,16 @@ export function inspectVideoHeader(bytes: number[]): DetectedContainer {
     return 'MP4_OR_FMP4';
   }
 
-  const scanLimit = Math.min(bytes.length - 4, 64);
+  let leadingZeros = 0;
+  for (const b of bytes) {
+    if (b === 0) leadingZeros++;
+    else break;
+  }
+  if (leadingZeros >= 28) {
+    return 'PATCHABLE_MDL';
+  }
+
+  const scanLimit = Math.min(bytes.length - 4, 256);
   for (let i = 0; i <= scanLimit; i++) {
     const tag = ascii(i, 4);
     if (tag === 'ftyp' || tag === 'moof') {
@@ -120,7 +134,7 @@ export function scanAndImportCandidates(
     }
 
     const format = inspectVideoHeader(item.headerBytes);
-    if (format === 'UNKNOWN' || !item.isPlayable || item.fileSizeBytes < 180_000) {
+    if (format === 'UNKNOWN' || !item.isPlayable || item.fileSizeBytes < 64_000) {
       nextSkipped.add(fingerprint);
       skippedUnplayable++;
       continue;
